@@ -1,0 +1,84 @@
+\tytul{Model ruchu satelity w układzie ECEF}
+
+W pliku \texttt{pos\_vel\_data.mat} najdłuższa przerwa między pomiarami GPS trwała około 96~min 44~s. W tym czasie filtr musi przewidywać ruch satelity bez korekcji z GPS. Sprawdziliśmy, jak bardzo po tak długiej przerwie różnią się położenia obliczone dwiema metodami dla tego samego modelu.
+
+Układ ECEF ma początek w środku Ziemi i obraca się wraz z nią. Oś $Z$ jest skierowana ku biegunowi północnemu. Wektor stanu $x=[\mathbf r^T,\mathbf v^T]^T$ zawiera położenie $\mathbf r=(X,Y,Z)^T$ w km oraz prędkość $\mathbf v=(V_X,V_Y,V_Z)^T$ względem tego układu w km/s.
+
+\blok{Równania ruchu}
+Tak jak w przykładzie do zadania pominęliśmy ciąg silników i opór atmosfery. Ziemia obraca się z prędkością kątową $\omega=2\pi/(86164{,}09092\,\mathrm{s})$. Równania ruchu zapisaliśmy w postaci
+\[
+ \mathrm{d}x=f(x)\,\mathrm{d}t+G\,\mathrm{d}W,\qquad
+ f(x)=\begin{bmatrix}\mathbf v\\ F(\mathbf r)+D\mathbf r+B\mathbf v\end{bmatrix},\qquad
+ G=4{,}52\cdot10^{-5}\begin{bmatrix}0_{3\times3}\\I_3\end{bmatrix}.
+\]
+Przyjęliśmy, że składowe $W$ są niezależnymi standardowymi procesami Wienera. Obrót układu odniesienia uwzględniają dwie macierze:
+\[
+ D=\operatorname{diag}(\omega^2,\omega^2,0),\qquad
+ B=\begin{bmatrix}0&2\omega&0\\-2\omega&0&0\\0&0&0\end{bmatrix}.
+\]
+Iloczyn $D\mathbf r$ daje przyspieszenie odśrodkowe, a $B\mathbf v$ przyspieszenie Coriolisa. Funkcja \texttt{rhs} oblicza dryf $f(x)$ bez losowania próbek szumu. Wpływ szumu na niepewność stanu opisuje składnik $GG^T$ w równaniu kowariancji.
+
+\blok{Równanie pomiaru}
+GPS mierzy samo położenie. Pomiar w chwili $t_k$ ma postać
+\[
+ y_k=Cx(t_k)+v_k,\qquad C=\begin{bmatrix}I_3&0_{3\times3}\end{bmatrix},\qquad
+ v_k\sim\mathcal N(0,S_v),\qquad S_v=\sigma_v^2I_3,
+\]
+gdzie $v_k$ jest błędem pomiaru. Dla $\sigma_v=3\,\mathrm{m}=0{,}003\,\mathrm{km}$ dostajemy $S_v=9\cdot10^{-6}I_3\,\mathrm{km^2}$. Z tych samych macierzy $C$ i $S_v$ korzysta krok korekcji w EKF i CKF.
+
+\blok{Pole grawitacyjne}
+Pierwszy składnik $F$ opisuje przyciąganie centralne. Poprawki $J_2$ i $J_3$ uwzględniają odchylenia pola Ziemi od symetrii sferycznej. Dla $d=X^2+Y^2$, $r=\sqrt{d+Z^2}$, $u=6Z^2-1{,}5d$ oraz $w=10Z^2-7{,}5d$ otrzymujemy
+\begin{align*}
+ F(\mathbf r)&=-\frac{\mu}{r^3}\mathbf r+\frac{J_2}{r^7}q_2+\frac{J_3}{r^9}q_3,\\[2pt]
+ q_2&=\begin{bmatrix}Xu\\Yu\\ Z(3Z^2-4{,}5d)\end{bmatrix},\qquad
+ q_3=\begin{bmatrix}XZw\\YZw\\4Z^2(Z^2-3d)+1{,}5d^2\end{bmatrix}.
+\end{align*}
+Przyjęliśmy $\mu=398600{,}4415\,\mathrm{km^3/s^2}$ i $R_e=6378{,}1363\,\mathrm{km}$. W funkcji \texttt{parameters} obliczamy $J_n=-\widetilde J_n\mu R_e^n$, gdzie $\widetilde J_2=-0{,}1082635854\cdot10^{-2}$ oraz \mbox{$\widetilde J_3=0{,}2532435346\cdot10^{-5}$}.
+
+\blok{Jakobian w filtrze EKF}
+EKF wymaga pochodnych dryfu względem stanu. W funkcji \texttt{get\_jacob} różniczkujemy zarówno licznik każdego składnika pola, jak i czynnik $r^{-k}$:
+\[
+ A=\begin{bmatrix}0&I_3\\ \partial F/\partial\mathbf r+D&B\end{bmatrix},\qquad
+ \frac{\partial}{\partial\mathbf r}\left(\frac{c q}{r^k}\right)
+ =\frac{c}{r^k}\left(\frac{\partial q}{\partial\mathbf r}-\frac{k q\mathbf r^T}{r^2}\right).
+\]
+W EKF wyznaczamy $A$ dla aktualnej estymaty położenia. CKF oblicza natomiast dryf w punktach kubaturowych. Można je przekazać do \texttt{rhs} jednocześnie, po jednym w każdej kolumnie.
+
+\bigskip
+\tytul{Całkowanie numeryczne i weryfikacja}
+
+\blok{Dobór kroku całkowania}
+Odstępy między pomiarami są różne. Żeby ostatni krok kończył się w chwili pomiaru, dla każdego $\Delta t=t_k-t_{k-1}>0$ funkcja \texttt{rk4} dobiera liczbę kroków $N$ i ich długość $h$:
+\[
+ N=\left\lceil\frac{\Delta t}{h_{\max}}\right\rceil,\qquad
+ h=\frac{\Delta t}{N},\qquad h_{\max}=0{,}05\ \mathrm{s}.
+\]
+Na sekundę przypada co najmniej 20 kroków. Przedział $0{,}26$~s funkcja dzieli na sześć równych części. Dla $\Delta t=0$ zwraca stan bez zmian, a dla $\Delta t<0$ zgłasza błąd.
+
+\blok{Metoda Rungego--Kutty czwartego rzędu}
+Średnią $m$ i kowariancję $S$ całkujemy razem. Do sześciu składowych $m$ dołączamy kolejno kolumny $S$, co daje wektor $z=[m^T,\operatorname{vec}(S)^T]^T$ o 42 elementach. Jeden krok dla $\dot z=H(t,z)$ ma postać
+\begin{align*}
+ k_1&=H(t,z), & k_2&=H(t+h/2,z+hk_1/2),\\
+ k_3&=H(t+h/2,z+hk_2/2), & k_4&=H(t+h,z+hk_3),
+\end{align*}
+\vspace{-12pt}
+\[z_{\mathrm{nowe}}=z+\frac h6(k_1+2k_2+2k_3+k_4).\]
+Każde z czterech wywołań $H$ wymaga obliczenia jakobianu (EKF) lub punktów kubaturowych (CKF) dla bieżących wartości $m$ i $S$. Filtr koryguje stan dopiero w chwili pomiaru GPS.
+
+\blok{Wyniki testów w MATLAB-ie}
+Dla czterech stanów satelity, w tym nad równikiem i na osi obrotu Ziemi, porównaliśmy jakobian analityczny z numerycznym. Pochodne przybliżyliśmy metodą różnic centralnych z krokiem $0{,}01$~km dla położenia i $0{,}01$~km/s dla prędkości. W dolnych trzech wierszach macierzy największa różnica wartości liczbowych wyniosła $1{,}09\cdot10^{-16}$.
+
+Do sprawdzenia rzędu RK4 wybraliśmy równanie $y'=y$, $y(0)=1$. Dokładna wartość $y(1)=e$ pozwala obliczyć błąd bez użycia innej metody numerycznej. Po zmniejszeniu kroku z $0{,}05$ do $0{,}025$~s błąd spadł z $1{,}36\cdot10^{-7}$ do $8{,}67\cdot10^{-9}$, czyli prawie szesnastokrotnie. Stąd $\log_2(E_h/E_{h/2})=3{,}97$, blisko oczekiwanej wartości 4.
+
+Dla satelity wybraliśmy dwa przedziały: pierwsze 60~s obserwacji i najdłuższą przerwę między pomiarami GPS ($s=0$). W każdej próbie RK4 i metoda odniesienia rozpoczynały obliczenia od tego samego stanu. Dla \texttt{ode45} i \texttt{ode113} przyjęliśmy tolerancję względną $10^{-12}$ i bezwzględną $10^{-13}$. Tabela podaje normy różnic na końcu obu prób. Druga próba wymaga pliku \texttt{pos\_vel\_data.mat}, dostępnego pod linkiem na s.~3 treści zadań. Ścieżkę do niego podaje się jako argument funkcji \texttt{test\_model}.
+
+\begin{center}\small
+\begin{tabular}{@{}lrrrr@{}}\toprule
+Solver odniesienia & Czas [s] & Kroki RK4 & $\|\Delta\mathbf r\|$ [km] & $\|\Delta\mathbf v\|$ [km/s]\\\midrule
+\texttt{ode45}  & 60 & 1\,200 & $2{,}14\cdot10^{-11}$ & $2{,}17\cdot10^{-14}$\\
+\texttt{ode113} & $\approx 5\,804$ & 116\,080 & $1{,}88\cdot10^{-8}$ & $2{,}05\cdot10^{-11}$\\\bottomrule
+\end{tabular}
+\end{center}
+Po 96~min 44~s położenia wyznaczone przez RK4 i \texttt{ode113} różniły się o około $0{,}019$~mm. Obie metody korzystały z tych samych równań ruchu. Żeby ocenić błąd położenia satelity, trzeba jeszcze porównać wynik z niezależnym pomiarem.
+
+{\footnotesize\textbf{Źródła:} Metody stochastyczne w sterowaniu, zadania 2026, zadanie 1, s. 1--5, wzory (1)--(25), (28)--(46). Obliczenia: \texttt{tests/test\_model.m}, MATLAB R2026b.}

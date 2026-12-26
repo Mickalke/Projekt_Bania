@@ -1,0 +1,17 @@
+.DS_Store
+.agents/
+.claude/
+.env
+.env.*
+*.asv
+*.m~
+slprj/
+*.slxc
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+/Zadanie_1_model.zip

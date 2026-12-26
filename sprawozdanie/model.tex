@@ -1,0 +1,19 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{amsmath,amssymb,mathpazo,tgheros,booktabs,microtype,xcolor,fancyhdr}
+\usepackage[left=23mm,right=23mm,top=24mm,bottom=24mm,headheight=15pt]{geometry}
+\definecolor{ink}{HTML}{14364A}
+\definecolor{teal}{HTML}{006862}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\sffamily\small\color{ink}Metody stochastyczne w sterowaniu}
+\fancyhead[R]{\sffamily\small\color{teal}Zadanie 1\enspace /\enspace Model satelity}
+\fancyfoot[L]{\sffamily\footnotesize\color{ink}Układ ECEF\quad /\quad Predykcja EKF i CKF}
+\fancyfoot[R]{\sffamily\small\thepage}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\newcommand{\tytul}[1]{{\sffamily\bfseries\color{ink}\LARGE #1\par}\medskip}
+\newcommand{\blok}[1]{\par\medskip{\sffamily\bfseries\large\color{teal}#1\par}\nopagebreak}
+\begin{document}
+\input{rozdzial_model}
+\end{document}
